@@ -267,3 +267,46 @@ class Audit(unittest.TestCase):
         cut = r.cutflow(b, [0.1, 1.0, 10.0])[0][0, :, -1, :]
         self.assertGreater(signal.max(), 0)
         np.testing.assert_allclose(signal, cut, rtol=2e-12, atol=1e-18)
+
+    def test_runtime_parent_replay(self):
+        from eventcalc.runtime_generator import RuntimeModelScan
+        from eventcalc.sensitivity_runtime import runtime_batches
+
+        cfg = config_from_mapping(
+            dict(
+                model="Dark-photons",
+                events=256,
+                masses=[0.3],
+                c_taus=[1.0],
+                decay_channels=["e-pair"],
+                exhad="off",
+                seed=17,
+            ),
+            project_root=Path.cwd(),
+        )
+        (native,) = runtime_batches(
+            RuntimeModelScan(cfg),
+            0.3,
+            events=256,
+            seed=17,
+            chunk_size=256,
+            yield_per_incident=1.0,
+        )
+        parents = ParentBatch(
+            native.mother, np.zeros((256, 3)), np.full(256, 1.0 / 256), 0.3
+        )
+        replay = RuntimeDecayAdapter(cfg, mass=0.3, seed=17).decay(parents)
+        np.testing.assert_allclose(
+            native.weights, replay.weights, rtol=1e-12, atol=1e-18
+        )
+        np.testing.assert_allclose(
+            native.daughters, replay.daughters, rtol=1e-12, atol=1e-18
+        )
+        expected = integrate([native], [0.1, 1.0, 10.0])
+        np.testing.assert_allclose(
+            expected, integrate([replay], [0.1, 1.0, 10.0]), rtol=1e-12, atol=1e-18
+        )
+        integrate([replay], [0.1, 1.0, 10.0], experiment=BEBCResponse())
+        np.testing.assert_allclose(
+            native.daughters, replay.daughters, rtol=1e-12, atol=1e-18
+        )
