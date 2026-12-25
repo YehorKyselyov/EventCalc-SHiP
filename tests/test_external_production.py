@@ -28,6 +28,9 @@ class ExternalProductionTests(unittest.TestCase):
             self.assertAlmostEqual(a[2].sum(),.4)
             meta['kind']='parents';path.write_text(json.dumps(meta))
             np.savez(root/'arrays.npz',momenta=a[0],origins=a[1],weights=a[2])
+            with self.assertRaisesRegex(ValueError,"already supply"): ExternalProduction(path,mass=1.)
+            del meta["production_probability"],meta["origin_m"]
+            path.write_text(json.dumps(meta))
             supplied=ExternalProduction(path,mass=1.)
             np.testing.assert_array_equal(supplied.parents.momenta,a[0])
             with self.assertRaises(ValueError): ExternalProduction(path,mass=1.1)
