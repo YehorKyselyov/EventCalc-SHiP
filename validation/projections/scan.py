@@ -22,7 +22,9 @@ SETUPS = [
     ("BEBC", 2.72e18, BEBCResponse, (5,), 0.0055, np.pi),
     ("CHARM", 2.4e18, CHARMResponse, (5,), 0.014, 0.41),
 ]
-TARGET = -np.log(0.1)
+# Illustrative W-to-Cu yield transfer only. Keep W spectral shapes.
+CU_OVER_W = (63.55 / 184.0) ** (1 / 3)
+YIELD_SCALE = {"SHiP": 1.0, "NA62": CU_OVER_W, "BEBC": CU_OVER_W, "CHARM": CU_OVER_W}
 GRIDS = {"dp": np.geomspace(1e-20, 1e-4, 321), "idm": np.geomspace(1e-14, 1e-2, 241)}
 MASSES = {
     "dp": np.unique(
@@ -158,7 +160,11 @@ def point(args):
     model, i, count, reps, folder = args
     m = float(MASSES[model][i])
     f = folder / f"{model}_{i:03d}.npz"
-    if f.exists() or (model == "dp" and (3.05 <= m <= 3.14 or 3.64 <= m <= 3.73)):
+    # Keep the original mass indices for identical random streams. The
+    # tabulated 211 MeV point assigns nonzero BR below dimuon threshold.
+    if model == "dp" and m == 0.211:
+        return
+    if model == "dp" and (3.05 <= m <= 3.14 or 3.64 <= m <= 3.73):
         return
     mass = m if model == "dp" else m * 1.1 / 3
     unit, br, dist = spectrum(model, m)
@@ -245,10 +251,19 @@ def point(args):
                 np.zeros(mask.sum(), dtype=int),
                 ("accepted",),
             )
-            results[j, rep] = sel.evaluate(unit / eps)[:, 0] * pot * eps
+            results[j, rep] = (
+                sel.evaluate(unit / eps)[:, 0] * pot * eps * YIELD_SCALE[name]
+            )
     assert np.isfinite(results).all() and results.min() >= 0
     np.savez_compressed(
-        f, mass=m, events=results, epsilon2=eps, ctau_unit=unit, br=br, count=count
+        f,
+        mass=m,
+        events=results,
+        epsilon2=eps,
+        ctau_unit=unit,
+        br=br,
+        count=count,
+        yield_scale=[YIELD_SCALE[x[0]] for x in SETUPS],
     )
     print(model, i, round(m, 5), results.mean(axis=1).max(axis=1), flush=True)
 
@@ -257,7 +272,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("output", type=Path)
     p.add_argument("--workers", type=int, default=6)
-    p.add_argument("--count", type=int, default=4096)
+    p.add_argument("--count", type=int, default=8192)
     p.add_argument("--replicas", type=int, default=4)
     p.add_argument("--smoke", action="store_true")
     a = p.parse_args()

@@ -21,7 +21,7 @@ for model, title in [("dp", "Dark photon"), ("idm", "Inelastic dark matter")]:
     path = out / (model + ".npz")
     if len(sys.argv) > 1:
         files = sorted(Path(sys.argv[1]).glob(model + "_*.npz"))
-        assert len(files) == {"dp": 93, "idm": 88}[model]
+        assert len(files) == {"dp": 92, "idm": 88}[model]
         data = {}
         for f in files:
             with np.load(f) as a:
@@ -30,8 +30,11 @@ for model, title in [("dp", "Dark photon"), ("idm", "Inelastic dark matter")]:
         assert np.all(np.array(data["count"]) == 8192)
         assert np.all(np.array(data["epsilon2"]) == data["epsilon2"][0])
         data["epsilon2"] = data["epsilon2"][0]
+        assert np.all(np.array(data["yield_scale"]) == data["yield_scale"][0])
+        data["yield_scale"] = data["yield_scale"][0]
         np.savez_compressed(path, **data, experiments=labels)
     a = np.load(path)
+    np.testing.assert_allclose(a["yield_scale"], [1, *([(63.55 / 184) ** (1 / 3)] * 3)])
     m, e, y = a["mass"], a["epsilon2"], a["events"]
     assert np.all(np.diff(m) > 0) and y.shape == (len(m), 4, 4, len(e))
     assert np.isfinite(y).all() and np.min(y) >= 0
@@ -104,7 +107,7 @@ for model, title in [("dp", "Dark photon"), ("idm", "Inelastic dark matter")]:
     fig.text(
         0.09,
         0.052,
-        "2.303 expected events   •   Zero background   •   Shared tungsten spectrum   •   Unit efficiency after cuts",
+        "2.303 events   •   W spectral shapes   •   SHiP ×1   •   NA62, BEBC and CHARM ×0.702 (estimated Cu/W yield)",
         fontsize=11,
     )
     fig.text(
