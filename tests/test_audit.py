@@ -7,6 +7,7 @@ import numpy as np
 from scipy.integrate import quad
 from eventcalc.sensitivity import (
     DecayBatch,
+    integrate,
     PreparedAcceptance,
     Selection,
     threshold_intervals,
