@@ -197,3 +197,72 @@ class Audit(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 run(dict(card, mass_GeV=0.31), base=root)
+
+    def test_independent_dipole_transport(self):
+        from eventcalc.transport import dipole_displacement
+
+        # Integrate dx/dz and dy/dz in a uniform field, then drift.
+        for start, end, field, plane in [
+            (86.0, 91.0, 0.77, 97.32),
+            (196.35, 197.65, 0.90064, 243.85),
+        ]:
+            for charge in [-1, 1]:
+                px, py, pz = 0.22, -0.12, 13.0
+
+                def slope(z, axis):
+                    x = px - 0.299792458 * charge * field * (z - start) / (end - start)
+                    return (x if axis == 0 else py) / np.sqrt(px**2 + pz**2 - x**2)
+
+                expected = [
+                    quad(slope, start, end, args=(i,))[0]
+                    + (plane - end) * slope(end, i)
+                    - (plane - start) * slope(start, i)
+                    for i in range(2)
+                ]
+                dx, dy, ok = dipole_displacement(
+                    np.array([px, py, pz]), charge, start, end, field, plane
+                )
+                self.assertTrue(ok)
+                np.testing.assert_allclose([dx, dy], expected, rtol=1e-10, atol=1e-13)
+
+    def test_ship_defaults_and_replicas(self):
+        card = json.loads(Path("cards/sensitivity_example.json").read_text())
+        default, meta = run(card)
+        explicit, other = run(dict(card, experiment={"name": "ship"}))
+        for key in default:
+            np.testing.assert_array_equal(default[key], explicit[key])
+        self.assertEqual(meta["threshold_intervals"], other["threshold_intervals"])
+        from examples.sensitivity_source import batches
+
+        individual = np.array(
+            [
+                integrate(
+                    batches(replica=i),
+                    card["ctau_m"],
+                    exposure=card["exposure"],
+                    production_scales=card["production_scales"],
+                    response_nodes=8192,
+                )
+                for i in range(3)
+            ]
+        )
+        three, _ = run(dict(card, replicas=3))
+        np.testing.assert_allclose(three["events"], individual.mean(axis=0))
+        np.testing.assert_allclose(
+            three["integration_error_events"],
+            individual.std(axis=0, ddof=1) / np.sqrt(3),
+        )
+
+    def test_beam_direction_and_displaced_hadron(self):
+        from eventcalc.experiments.na62 import NA62Response
+
+        b = pair(127.31, 0.2, 211)
+        # Translate the production point along the ray from the TAX.
+        b.origins[0, :2] = np.array([0.0, -0.022]) + (127.31 - 23.07) * np.array(
+            [0.002, 0.0]
+        )
+        r = NA62Response()
+        signal = r.prepare(b).evaluate([0.1, 1.0, 10.0])[:, 6:]
+        cut = r.cutflow(b, [0.1, 1.0, 10.0])[0][0, :, -1, :]
+        self.assertGreater(signal.max(), 0)
+        np.testing.assert_allclose(signal, cut, rtol=2e-12, atol=1e-18)
