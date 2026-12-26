@@ -2,18 +2,16 @@
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
-from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from exhad import inelastic_dark_matter as dm
-
 from eventcalc.experiments.bebc import BEBCResponse
 from eventcalc.experiments.charm import CHARMResponse
 from eventcalc.experiments.na62 import ORIGIN, NA62Response
 from eventcalc.experiments.ship import ShipResponse
 from eventcalc.production.dark_photon.compact import Density, at_mass
 from eventcalc.sensitivity import DecayBatch
+from exhad import inelastic_dark_matter as dm
 
 # theta and |phi| importance bounds enclose each volume as viewed from the origin.
 SETUPS = [
@@ -22,9 +20,14 @@ SETUPS = [
     ("BEBC", 2.72e18, BEBCResponse, (5,), 0.0055, np.pi),
     ("CHARM", 2.4e18, CHARMResponse, (5,), 0.014, 0.41),
 ]
-# Illustrative W-to-Cu yield transfer only. Keep W spectral shapes.
-CU_OVER_W = (63.55 / 184.0) ** (1 / 3)
-YIELD_SCALE = {"SHiP": 1.0, "NA62": CU_OVER_W, "BEBC": CU_OVER_W, "CHARM": CU_OVER_W}
+# Common approximate Cu/W production transfer. Keep the W spectral shapes.
+CU_OVER_W = (63.55 / 184.0) ** 0.29
+YIELD_SCALE = {
+    "SHiP": 1.0,
+    "NA62": CU_OVER_W,
+    "BEBC": CU_OVER_W,
+    "CHARM": CU_OVER_W,
+}
 GRIDS = {"dp": np.geomspace(1e-20, 1e-4, 321), "idm": np.geomspace(1e-14, 1e-2, 241)}
 MASSES = {
     "dp": np.unique(
@@ -84,24 +87,12 @@ MASSES = {
 }
 
 
-@lru_cache(None)
-def photon():
-    from funcs.initLLP import LLP
-
-    root = Path("Distributions/Dark-photons").resolve()
-    return LLP(
-        mass=None,
-        particle_selection={"LLP_name": "Dark-photons", "particle_path": str(root)},
-        dp_production_mode="combined",
-        decay_only=True,
-    )
-
-
 def spectrum(model, m):
     if model == "dp":
-        llp = photon()
-        br = dict(zip(llp.decayChannels, llp.get_Br(m)))
-        return float(llp.get_ctau(m)), np.array([br["e-pair"], br["mu-pair"]]), None
+        from eventcalc.production.dark_photon.spectral_widths import spectral_point
+
+        w = spectral_point(m)
+        return dm.HBARC / w.sum(), w[:2] / w.sum(), None
     q, c, _ = dm.spectrum(float(m), ratio=3.0, delta=0.1, alpha_D=0.1)
     total = c[-1].sum()
     cols = [
@@ -160,10 +151,6 @@ def point(args):
     model, i, count, reps, folder = args
     m = float(MASSES[model][i])
     f = folder / f"{model}_{i:03d}.npz"
-    # Keep the original mass indices for identical random streams. The
-    # tabulated 211 MeV point assigns nonzero BR below dimuon threshold.
-    if model == "dp" and m == 0.211:
-        return
     if model == "dp" and (3.05 <= m <= 3.14 or 3.64 <= m <= 3.73):
         return
     mass = m if model == "dp" else m * 1.1 / 3
@@ -195,65 +182,77 @@ def point(args):
             continue
         prob = np.array([item[1] for item in keep])
         for rep in range(reps):
-            rng = np.random.default_rng([1010, int(model == "idm"), i, j, rep])
-            cat = rng.choice(len(keep), n, p=prob / prob.sum())
-            theta = np.empty(n)
-            energy = np.empty(n)
-            for h, (part, _) in enumerate(keep):
-                mask = cat == h
-                theta[mask], energy[mask] = part.sample(mask.sum(), rng)
-            phi = rng.uniform(-phi_max, phi_max, n)
-            p = np.sqrt(energy**2 - mass**2)
-            pt = p * np.sin(theta)
-            mom = np.column_stack(
-                (pt * np.cos(phi), pt * np.sin(phi), p * np.cos(theta), energy)
-            )
-            origins = np.broadcast_to(ORIGIN if name == "NA62" else np.zeros(3), (n, 3))
-            d, ids, v, q = decay(m, br, dist, n, rng)
-            b = DecayBatch(
-                mom,
-                d,
-                v,
-                np.full(n, prob.sum() * br.sum() / n),
-                mass,
-                origins,
-                "rest",
-                q,
-                ids,
-            )
-            if name == "NA62":
-                # Preselect with the same necessary p>10 cut before building
-                # the much larger vertex/transport arrays. Weights stay fixed.
-                (parent, lab, visible, w, o), _ = b.arrays()
-                valid = np.all(np.linalg.norm(lab[:, :2, :3], axis=2) > 10.0, axis=1)
-                if not valid.any():
-                    continue
-                b = DecayBatch(
-                    parent[valid],
-                    lab[valid],
-                    visible[valid],
-                    w[valid],
-                    mass,
-                    o[valid],
-                    "lab",
-                    q[valid],
-                    ids[valid],
+            repeats = 8 if rare and 4.2 < m < 8 else 1
+            for k in range(repeats):
+                rng = np.random.default_rng(
+                    [1010, int(model == "idm"), i, j, rep + k * reps]
                 )
-            prepared = response().prepare(b)
-            # Evaluate selected proper-distance intervals with the PR integrator.
-            from eventcalc.sensitivity import PreparedAcceptance
+                cat = rng.choice(len(keep), n, p=prob / prob.sum())
+                theta = np.empty(n)
+                energy = np.empty(n)
+                for h, (part, _) in enumerate(keep):
+                    mask = cat == h
+                    theta[mask], energy[mask] = part.sample(mask.sum(), rng)
+                phi = rng.uniform(-phi_max, phi_max, n)
+                p = np.sqrt(energy**2 - mass**2)
+                pt = p * np.sin(theta)
+                mom = np.column_stack(
+                    (pt * np.cos(phi), pt * np.sin(phi), p * np.cos(theta), energy)
+                )
+                origins = np.broadcast_to(
+                    ORIGIN if name == "NA62" else np.zeros(3), (n, 3)
+                )
+                d, ids, v, q = decay(m, br, dist, n, rng)
+                b = DecayBatch(
+                    mom,
+                    d,
+                    v,
+                    np.full(n, prob.sum() * br.sum() / n),
+                    mass,
+                    origins,
+                    "rest",
+                    q,
+                    ids,
+                )
+                if name == "NA62":
+                    # Preselect with the same necessary p>10 cut before building
+                    # the much larger vertex/transport arrays. Weights stay fixed.
+                    (parent, lab, visible, w, o), _ = b.arrays()
+                    valid = np.all(
+                        np.linalg.norm(lab[:, :2, :3], axis=2) > 10.0, axis=1
+                    )
+                    if not valid.any():
+                        continue
+                    b = DecayBatch(
+                        parent[valid],
+                        lab[valid],
+                        visible[valid],
+                        w[valid],
+                        mass,
+                        o[valid],
+                        "lab",
+                        q[valid],
+                        ids[valid],
+                    )
+                prepared = response().prepare(b)
+                # Evaluate selected proper-distance intervals with the PR integrator.
+                from eventcalc.sensitivity import PreparedAcceptance
 
-            mask = np.isin(prepared.selected, cols)
-            sel = PreparedAcceptance(
-                prepared.lower[mask],
-                prepared.upper[mask],
-                prepared.weights[mask],
-                np.zeros(mask.sum(), dtype=int),
-                ("accepted",),
-            )
-            results[j, rep] = (
-                sel.evaluate(unit / eps)[:, 0] * pot * eps * YIELD_SCALE[name]
-            )
+                mask = np.isin(prepared.selected, cols)
+                sel = PreparedAcceptance(
+                    prepared.lower[mask],
+                    prepared.upper[mask],
+                    prepared.weights[mask],
+                    np.zeros(mask.sum(), dtype=int),
+                    ("accepted",),
+                )
+                results[j, rep] += (
+                    sel.evaluate(unit / eps)[:, 0]
+                    * pot
+                    * eps
+                    * YIELD_SCALE[name]
+                    / repeats
+                )
     assert np.isfinite(results).all() and results.min() >= 0
     np.savez_compressed(
         f,
