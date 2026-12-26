@@ -6,7 +6,7 @@ These illustrative projections use the response and lifetime integration APIs di
 
 ## Production and acceptance
 
-The scan uses the compact tungsten primary and cascade spectra and nominal production origins. Each copper experiment receives a single production multiplier of `(63.55 / 184)^0.29 = 0.7346937448`. This approximation keeps the tungsten energy and angle distributions. It does not simulate copper shower development or the air gaps in the segmented CERN dump. The [CHARM run paper, sections 1 and 2.1 and Table 1](https://cds.cern.ch/record/188458/files/198807239.pdf) describes the shared BEBC and CHARM target configurations. The exponent is a benchmark assumption. No exposure split between configurations is assumed.
+The [NA62 dump](https://arxiv.org/pdf/2303.08666#page=3) contains 80 cm of copper followed by 240 cm of iron. The benchmark approximates production by copper and omits distinct shower development in iron. The scan uses the compact tungsten primary and cascade spectra and nominal production origins. Each copper experiment receives a single production multiplier of `(63.55 / 184)^0.29 = 0.7346937448`. This approximation keeps the tungsten energy and angle distributions. It does not simulate copper shower development or the air gaps in the segmented CERN dump. The [CHARM run paper, sections 1 and 2.1 and Table 1](https://cds.cern.ch/record/188458/files/198807239.pdf) describes the shared BEBC and CHARM target configurations. The exponent is a benchmark assumption. No exposure split between configurations is assumed.
 
 | Experiment | Protons on target | Yield multiplier | Signal selection |
 |---|---:|---:|---|

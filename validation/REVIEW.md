@@ -1,6 +1,6 @@
 # External sensitivity review
 
-The candidate is [72441e2](https://github.com/YehorKyselyov/EventCalc-SHiP/commit/72441e23a29a96ad32941d2f4cab73ae054870c3). The reference is [upstream 96e26d5](https://github.com/maksymovchynnikov/EventCalc-SHiP/commit/96e26d5120d10ff924ba0214b459bb31b6b335c0). The validation branch adds tests, fixtures, scripts and this report. No runtime files differ.
+The candidate is [2fdedbc](https://github.com/YehorKyselyov/EventCalc-SHiP/commit/2fdedbcc8be4bae7a8c20586d36f9fa6371619cf). The reference is [upstream 96e26d5](https://github.com/maksymovchynnikov/EventCalc-SHiP/commit/96e26d5120d10ff924ba0214b459bb31b6b335c0). The validation branch adds tests, fixtures, scripts and this report. No runtime files differ.
 
 ## Scientific scope
 
@@ -20,6 +20,9 @@ All four responses meet **B for the stated idealized calculations**. B requires 
 3. **Ambiguous inputs hid user mistakes.** One resolver handles the fallback to SHiP, rejects conflicting settings and records the selected efficiency. Reject duplicate sampled arrays even if recompressed. Distinct hashes cannot prove independent draws. The reader processes one replica at a time but still materializes each NPZ. Splitting the reader into chunks does not cap archive memory.
 4. **Separate concerns at the narrowest useful boundary.** Share pair kinematics across NA62 and BEBC and uniform-field transport across NA62 and SHiP. Geometry remains local to each response. Keep the lifetime engine independent of detector cuts. The decay-only path reuses HNL source validation and rejects a changed width file. Replacing the full upstream generator would affect unrelated simulation workflows. The adapter still depends on its private decay method and block counter, which the replay test exercises.
 
+5. **Runtime scans counted invisible dark matter as visible.** The scanner now shares its default invisible IDs with the decay adapter. A 3 GeV mediator test using the bundled iDM card, 4,096 draws per replica and seeds 17 and 18 reproduces the explicit invisible χ₁ result. An explicit override remains possible.
+6. **Runtime production uses target-relative coordinates.** The NA62 scanner adds (0, −0.022, 23.07) m once, preserving relative displacements. Tests cover point production, synthetic correlated offsets, an already translated provider and actual replica seeds. A separate 300 MeV compact ee check with 65,536 draws per replica and seeds 17 and 18 agreed with manually translated origins to relative tolerance 10⁻¹². The published projection scripts already apply both physical conventions directly.
+
 ## Normalization and numerical checks
 
 For one replica sum over parents and disjoint accepted intervals. Each contribution is exposure × production scale × weight × efficiency × [exp(−a/L) − exp(−b/L)]. Here a and b are forward path distances from production and L = |p| cτ / m. Prepared intervals store distances divided by the boost. Use the stable exponential difference for short intervals. The grid approximation and the hadronic midpoint approximation have separate errors.
@@ -31,12 +34,12 @@ A spectrum contributes its production probability divided by the total draws. De
 - The default 8192-node result peaked at 685.781501 events versus 685.776034 exactly integrated. The maximum absolute difference divided by the exact peak was 7.97 × 10⁻⁶. For signed cancellations compare absolute errors. Tests also exercise disjoint threshold regions and zero support.
 - Moving from 128 to 256 vertex cells changed the six NA62 hadronic arrays by 0.069%, 0.064%, 0.189%, 0.076%, 0.167% and 0.244% at 0.30, 0.50, 0.78, 0.90, 1.01946 and 1.10 GeV. Each number is the largest absolute change divided by that fixture's 256-cell peak. These are observations on 96-parent subsets, not universal error bounds.
 - Paired examples gave identical grids within relative tolerance 10⁻¹² and absolute tolerance 10⁻¹⁸. Peak entries were 7.34982, 8.86008, 0.0816062 and 0.103014 for SHiP, NA62, BEBC and CHARM. These include volume columns.
-- One local macOS arm64 run took 31 ms upstream and 29 ms on the candidate for the warm provider scan. Process peak resident memory through the runtime scan was about 561 and 562 MiB respectively. JIT compilation and cache state affect timing. These measurements do not predict large-sample performance.
-- The clean validation checkout passed 59 tests. The suite uses Python 3.12.16 and Pythia 8.317.1. The external examples disable exHad. Complete invisible and hadronic fixtures test acceptance independently of event generation. No end-to-end exHad, full correlated production backend or historical detector simulation was run.
+- A local macOS arm64 run took about 26 ms for the warm provider scan on both revisions. Process peak resident memory through the runtime scan was about 562 MiB upstream and 499 MiB on the candidate. JIT compilation and cache state affect these observations.
+- All 64 tests passed with a built exHad checkout. The suite uses Python 3.12.16 and Pythia 8.317.1. The external examples disable exHad. Full correlated production and historical detector simulations remain untested.
 
 ## Reproduce from the validation commit
 
-Run in a clean validation checkout on macOS. The helper uses the Unix resource module. The published candidate and upstream commits must be available locally. Use a new output directory for each run.
+Run in a clean validation checkout on macOS. The helper uses the Unix resource module. The published candidate and upstream commits must be available locally. Use a new output directory for each run. For all 64 tests, build exHad as described in the [projection instructions](projections/README.md) and export EXHAD_ROOT pointing to that checkout. Without it the iDM integration test is skipped.
 
 ```sh
 set -eu
@@ -46,7 +49,7 @@ uv venv --python 3.12 "$d/env"
 py="$d/env/bin/python"
 uv pip install --python "$py" -r validation/requirements-macos.txt
 git worktree add --detach "$d/base" 96e26d5120d10ff924ba0214b459bb31b6b335c0
-git worktree add --detach "$d/public" 72441e23a29a96ad32941d2f4cab73ae054870c3
+git worktree add --detach "$d/public" 2fdedbcc8be4bae7a8c20586d36f9fa6371619cf
 "$py" -m unittest discover -s tests -v
 (cd "$d/base" && PYTHONPATH=. "$py" "$root/validation/baseline.py" "$d/before")
 (cd "$d/public" && PYTHONPATH=. "$py" "$root/validation/baseline.py" "$d/after")
