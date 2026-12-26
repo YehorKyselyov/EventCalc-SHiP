@@ -1,6 +1,6 @@
 # Four-experiment sensitivity projections for PR #10
 
-[Dark photon](dp.png) · [Inelastic dark matter](idm.png) · [EventCalc revision 72441e2](https://github.com/YehorKyselyov/EventCalc-SHiP/tree/72441e23a29a96ad32941d2f4cab73ae054870c3)
+[Dark photon](dp.png) · [Inelastic dark matter](idm.png) · [Accepted yield by channel](channels.png) · [EventCalc revision 72441e2](https://github.com/YehorKyselyov/EventCalc-SHiP/tree/72441e23a29a96ad32941d2f4cab73ae054870c3)
 
 These illustrative projections use the response and lifetime integration APIs directly. The curves trace 2.302585 expected signal events with zero background and unit efficiency after cuts. Bold curves use mean yields across four independent replicas. Thin curves show individual runs. They capture sampling fluctuations only.
 
@@ -27,7 +27,7 @@ Each NPZ contains separate `direct`, `hadronic` and `tau` yields indexed by mass
 
 ## Reproduction
 
-Use Python 3.12 with the packages in requirements.txt. Run `python plot.py` in this folder to redraw both figures from the saved arrays.
+Use Python 3.12 with the packages in requirements.txt. Run `python plot.py` for the sensitivity contours and `python channels.py` for the channel fractions at the lower crossing of the mean accepted yield.
 
 For a fresh scan, first build [Pythia 8.317](https://pythia.org/releases/pythia83/pythia8317.tgz) and set `PYTHIA8_DIR` to its absolute installation path with headers, C++ library and XML data. The Python wheel alone is insufficient. The exHad setup step fetches its pinned DeLiVeR input and builds its workers. Run from this folder in a fresh environment.
 
